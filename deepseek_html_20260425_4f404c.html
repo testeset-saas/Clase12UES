@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>DevSecOps Terminal Lab</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0e1a;
+            font-family: 'Fira Code', 'Courier New', monospace;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .terminal {
+            width: 900px;
+            max-width: 95vw;
+            height: 700px;
+            background: #0d1117;
+            border-radius: 12px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .terminal-header {
+            background: #161b22;
+            padding: 12px 16px;
+            display: flex;
+            gap: 8px;
+            border-bottom: 1px solid #30363d;
+        }
+        .window-btn { width: 12px; height: 12px; border-radius: 50%; }
+        .close { background: #ff5f56; }
+        .minimize { background: #ffbd2e; }
+        .maximize { background: #27c93f; }
+        .terminal-title {
+            flex: 1;
+            text-align: center;
+            color: #8b949e;
+            font-size: 12px;
+        }
+        .terminal-content {
+            flex: 1;
+            padding: 16px;
+            overflow-y: auto;
+            color: #c9d1d9;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+        .prompt {
+            color: #7ee787;
+            margin-right: 8px;
+        }
+        .input-line {
+            display: flex;
+            align-items: center;
+            margin-top: 8px;
+        }
+        .cmd-input {
+            background: transparent;
+            border: none;
+            color: #c9d1d9;
+            font-family: 'Fira Code', monospace;
+            font-size: 13px;
+            flex: 1;
+            outline: none;
+        }
+        .output {
+            margin-top: 8px;
+            white-space: pre-wrap;
+        }
+        .status-bar {
+            background: #161b22;
+            padding: 8px 16px;
+            border-top: 1px solid #30363d;
+            display: flex;
+            gap: 20px;
+            font-size: 11px;
+            color: #8b949e;
+        }
+        .critical { color: #f85149; }
+        .warning { color: #d29922; }
+        .success { color: #7ee787; }
+        .info { color: #58a6ff; }
+        hr { border-color: #30363d; margin: 12px 0; }
+    </style>
+</head>
+<body>
+<div class="terminal">
+    <div class="terminal-header">
+        <div class="window-btn close"></div>
+        <div class="window-btn minimize"></div>
+        <div class="window-btn maximize"></div>
+        <div class="terminal-title">devsecops@lab: ~/pipeline</div>
+    </div>
+    <div class="terminal-content" id="terminalOutput">
+        <div>🎓 <span class="info">DevSecOps Terminal Lab v1.0</span></div>
+        <div>📚 Escribe <span class="success">'help'</span> para ver comandos disponibles</div>
+        <hr>
+        <div>devsecops@lab:~$ <span class="success">help</span></div>
+        <div>
+            <span class="info">Comandos disponibles:</span><br>
+            • <span class="success">git commit "mensaje"</span> - Simular commit con análisis<br>
+            • <span class="success">sast</span> - Ejecutar SAST (Semgrep)<br>
+            • <span class="success">sca</span> - Escanear dependencias (Snyk)<br>
+            • <span class="success">docker build</span> - Construir imagen<br>
+            • <span class="success">trivy</span> - Escanear imagen con Trivy<br>
+            • <span class="success">dast</span> - Ejecutar DAST (OWASP ZAP)<br>
+            • <span class="success">kube apply [pod|netpol]</span> - Desplegar en K8s<br>
+            • <span class="success">metrics</span> - Ver métricas del pipeline<br>
+            • <span class="success">status</span> - Ver estado actual<br>
+            • <span class="success">reset</span> - Reiniciar laboratorio<br>
+        </div>
+    </div>
+    <div class="status-bar">
+        <span>📊 SAST: <span id="sastStatus">⬜</span></span>
+        <span>📦 SCA: <span id="scaStatus">⬜</span></span>
+        <span>🐳 BUILD: <span id="buildStatus">⬜</span></span>
+        <span>🎯 DAST: <span id="dastStatus">⬜</span></span>
+        <span>🚀 DEPLOY: <span id="deployStatus">⬜</span></span>
+        <span style="margin-left: auto;">🔴 Críticos: <span id="criticalCount">0</span> | 🟡 Medios: <span id="mediumCount">0</span></span>
+    </div>
+</div>
+
+<script>
+    // Estado del laboratorio
+    let state = {
+        committed: false,
+        sastPassed: false,
+        scaPassed: false,
+        imageScanned: false,
+        imageClean: false,
+        dastPassed: false,
+        k8sDeployed: false,
+        criticals: 0,
+        mediums: 0
+    };
+
+    const outputDiv = document.getElementById('terminalOutput');
+    const cmdInput = document.createElement('input');
+    
+    function addOutput(text, type = 'normal') {
+        const line = document.createElement('div');
+        line.className = 'output';
+        if (type === 'error') line.innerHTML = `<span class="critical">${text}</span>`;
+        else if (type === 'success') line.innerHTML = `<span class="success">${text}</span>`;
+        else if (type === 'warning') line.innerHTML = `<span class="warning">${text}</span>`;
+        else if (type === 'info') line.innerHTML = `<span class="info">${text}</span>`;
+        else line.innerHTML = text;
+        outputDiv.appendChild(line);
+        outputDiv.scrollTop = outputDiv.scrollHeight;
+    }
+
+    function updateStatusBar() {
+        document.getElementById('sastStatus').innerText = state.sastPassed ? '✅' : (state.committed ? '⚠️' : '⬜');
+        document.getElementById('scaStatus').innerText = state.scaPassed ? '✅' : (state.committed ? '⚠️' : '⬜');
+        document.getElementById('buildStatus').innerText = state.imageClean ? '✅' : (state.imageScanned ? '⚠️' : '⬜');
+        document.getElementById('dastStatus').innerText = state.dastPassed ? '✅' : '⬜';
+        document.getElementById('deployStatus').innerText = state.k8sDeployed ? '✅' : '⬜';
+        document.getElementById('criticalCount').innerText = state.criticals;
+        document.getElementById('mediumCount').innerText = state.mediums;
+    }
+
+    function executeCommand(cmd) {
+        addOutput(`<span class="prompt">devsecops@lab:~$</span> <span class="success">${cmd}</span>`);
+        
+        if (cmd === 'help') {
+            addOutput(`<span class="info">Comandos disponibles:</span><br>
+            • <span class="success">git commit "mensaje"</span> - Simular commit con análisis<br>
+            • <span class="success">sast</span> - Ejecutar SAST (Semgrep)<br>
+            • <span class="success">sca</span> - Escanear dependencias (Snyk)<br>
+            • <span class="success">docker build</span> - Construir imagen<br>
+            • <span class="success">trivy</span> - Escanear imagen con Trivy<br>
+            • <span class="success">dast</span> - Ejecutar DAST (OWASP ZAP)<br>
+            • <span class="success">kube apply pod</span> - Desplegar pod inseguro<br>
+            • <span class="success">kube apply netpol</span> - Aplicar NetworkPolicy<br>
+            • <span class="success">kube apply secure-pod</span> - Desplegar pod seguro<br>
+            • <span class="success">metrics</span> - Ver métricas del pipeline<br>
+            • <span class="success">status</span> - Ver estado actual<br>
+            • <span class="success">reset</span> - Reiniciar laboratorio</div>`);
+        }
+        else if (cmd.startsWith('git commit')) {
+            addOutput("🔍 ANALIZANDO COMMIT...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            
+            if (cmd.includes("fix") || cmd.includes("secure")) {
+                addOutput("✅ Secret Scanning: No se detectaron secretos", 'success');
+                addOutput("✅ SAST: No se encontraron vulnerabilidades críticas", 'success');
+                addOutput("📦 SCA: Escaneando dependencias...\n   • fastapi==0.95.0\n   • sqlalchemy==1.4.46\n   • requests==2.28.0");
+                addOutput("🟡 MEDIUM | CVE-2023-32681 | requests 2.28.0 - Proxy-Authorization header leak\n   Fix disponible: requests>=2.31.0", 'warning');
+                addOutput("✅ POLICY GATE: Commit aceptado (sin bloqueos críticos)", 'success');
+                state.committed = true;
+                state.sastPassed = true;
+                state.scaPassed = true;
+                state.criticals = 0;
+                state.mediums = 1;
+            } else {
+                addOutput("⚠️ SECRET SCANNING (Gitleaks):", 'warning');
+                addOutput("🔴 CRÍTICO | Línea 23: API_KEY = \"sk_live_4eC39HqLyjWDarjtT1zdp7dc\"\n   → Stripe Live API Key detectada", 'error');
+                addOutput("🔴 CRÍTICO | transfers.py:47 - SQL Injection potencial\n   → query = f\"SELECT * FROM accounts WHERE id={user_id}\"\n   → Usar parámetros preparados", 'error');
+                addOutput("❌ POLICY GATE: Commit bloqueado por hallazgos críticos", 'error');
+                addOutput("✨ Sugerencia: Corrige los problemas o usa 'git commit \"mensaje fix\"'", 'info');
+                state.criticals = 2;
+            }
+        }
+        else if (cmd === 'sast') {
+            if (!state.committed) { addOutput("❌ No hay commit para analizar. Ejecuta 'git commit' primero", 'error'); return; }
+            addOutput("🔍 EJECUTANDO SAST (Semgrep)...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            if (state.sastPassed) {
+                addOutput("✅ No se encontraron vulnerabilidades SAST", 'success');
+            } else {
+                addOutput("🔴 CRÍTICO | SQL Injection en transfers.py:47", 'error');
+            }
+        }
+        else if (cmd === 'sca') {
+            if (!state.committed) { addOutput("❌ No hay commit para analizar", 'error'); return; }
+            addOutput("📦 ESCANEANDO DEPENDENCIAS (Snyk)...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            addOutput("• fastapi==0.95.0\n• sqlalchemy==1.4.46\n• requests==2.28.0\n• numpy==1.21.0");
+            addOutput("🟡 MEDIUM | CVE-2023-32681 | requests 2.28.0", 'warning');
+            addOutput("🔴 CRÍTICO | CVE-2022-12345 | numpy 1.21.0 - Buffer overflow", 'error');
+            state.criticals = Math.max(state.criticals, 1);
+        }
+        else if (cmd === 'docker build') {
+            addOutput("🔨 BUILDING IMAGE...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            addOutput("✓ Dockerfile encontrado\n✓ Dependencias instaladas\n✓ Aplicación empaquetada\n✅ Imagen 'fintech-app:latest' construida", 'success');
+            state.imageScanned = false;
+            state.imageClean = false;
+        }
+        else if (cmd === 'trivy') {
+            if (!state.imageScanned && !state.imageClean) {
+                addOutput("🐳 ESCANEANDO IMAGEN CON TRIVY...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+                addOutput("┌──────────────┬────────────────────┬───────────┬──────────────────────────┐\n│ openssl      │ CVE-2025-101        │ 🔴 CRÍTICO│ 3.0.8                    │\n│ libc6        │ CVE-2024-453        │ 🟠 HIGH   │ 2.37-0ubuntu2            │\n│ curl         │ CVE-2024-202        │ 🟡 MEDIUM │ 7.88.0                   │\n└──────────────┴────────────────────┴───────────┴──────────────────────────┘");
+                addOutput("❌ POLICY GATE: Imagen contiene CVE CRÍTICO (openssl)\n   → El pipeline se bloquea hasta resolver", 'error');
+                addOutput("🎯 Acciones: Usar imagen base minimal (python:3.11-slim) y actualizar paquetes", 'info');
+                state.imageScanned = true;
+                state.imageClean = false;
+                state.criticals = Math.max(state.criticals, 1);
+            } else if (state.imageClean) {
+                addOutput("✅ TRIVY: No se encontraron CVEs críticos. Imagen segura.", 'success');
+            }
+        }
+        else if (cmd === 'dast') {
+            addOutput("🎯 OWASP ZAP - ESCANEO DINÁMICO...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            addOutput("🔍 ENDPOINTS: /api/login, /api/transfer, /api/account/{id}, /api/balance");
+            addOutput("🔴 CRÍTICO | POST /api/login - SQL Injection en campo 'username'\n   Payload: admin' OR '1'='1' --\n   → El sistema permitió bypass de autenticación", 'error');
+            addOutput("🟡 MEDIUM | GET /api/account/1 - IDOR: Usuario A puede ver cuenta de Usuario B", 'warning');
+            addOutput("❌ POLICY GATE: DAST detectó SQL Injection → PIPELINE BLOQUEADO", 'error');
+            state.dastPassed = false;
+        }
+        else if (cmd === 'kube apply pod') {
+            addOutput("☸️ KUBERNETES - VALIDANDO MANIFEST...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            addOutput("⚠️ ADMISSION CONTROLLER:", 'warning');
+            addOutput("❌ securityContext.privileged: true - Pod puede ejecutar comandos en el nodo host", 'error');
+            addOutput("❌ runAsNonRoot: false - Corre como root", 'error');
+            addOutput("⚠️ No se encontró NetworkPolicy asociada", 'warning');
+            addOutput("❌ POD RECHAZADO - Corrige los problemas primero", 'error');
+        }
+        else if (cmd === 'kube apply netpol') {
+            addOutput("☸️ APLICANDO NETWORK POLICY...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            addOutput("✅ NetworkPolicy aplicada:\n   • frontend → backend (permitido, puerto 8080)\n   • backend → database (permitido, puerto 5432)\n   • todo otro tráfico → DENEGADO", 'success');
+            addOutput("🔒 Segmentación de red activada - movimiento lateral restringido", 'info');
+        }
+        else if (cmd === 'kube apply secure-pod') {
+            addOutput("☸️ VALIDANDO POD SEGURO...\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            addOutput("✅ securityContext.privileged: false\n✅ runAsNonRoot: true\n✅ readOnlyRootFilesystem: true\n✅ capabilities.drop: [\"ALL\"]\n✅ NetworkPolicy: default-deny + reglas específicas", 'success');
+            addOutput("✅ POD APROBADO - Desplegando...\n🏁 Pod 'fintech-app' desplegado exitosamente", 'success');
+            state.k8sDeployed = true;
+        }
+        else if (cmd === 'metrics') {
+            addOutput("📊 DEVSEOPS METRICS DASHBOARD\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            addOutput("📈 TIEMPOS:\n   MTTD: 12 minutos (✅ Meta: <30 min)\n   MTTR: 8 horas (⚠️ Meta: <48h para críticos)", 'info');
+            addOutput("🎯 EFECTIVIDAD:\n   Tasa de bloqueo: 18%\n   Cobertura SAST: 94%\n   Cobertura SCA: 100%\n   Falsos positivos: 12%", 'info');
+            addOutput(`📦 DEUDA DE SEGURIDAD:\n   🔴 CRÍTICOS: ${state.criticals}\n   🟠 ALTOS: 3\n   🟡 MEDIOS: ${state.mediums}\n   🟢 BAJOS: 45`, 'info');
+        }
+        else if (cmd === 'status') {
+            addOutput(`Estado actual:\n   Commit: ${state.committed ? '✅' : '❌'}\n   SAST: ${state.sastPassed ? '✅' : '⚠️'}\n   SCA: ${state.scaPassed ? '✅' : '⚠️'}\n   Imagen segura: ${state.imageClean ? '✅' : (state.imageScanned ? '❌' : '⬜')}\n   DAST: ${state.dastPassed ? '✅' : '⬜'}\n   K8s Deploy: ${state.k8sDeployed ? '✅' : '⬜'}`);
+        }
+        else if (cmd === 'reset') {
+            state = { committed: false, sastPassed: false, scaPassed: false, imageScanned: false, imageClean: false, dastPassed: false, k8sDeployed: false, criticals: 0, mediums: 0 };
+            addOutput("🔄 Laboratorio reiniciado", 'info');
+        }
+        else if (cmd === '') {}
+        else {
+            addOutput(`❌ Comando no reconocido: ${cmd}\n   Escribe 'help' para ver comandos disponibles`, 'error');
+        }
+        
+        updateStatusBar();
+    }
+
+    function setupTerminal() {
+        const terminal = document.querySelector('.terminal');
+        const inputLine = document.createElement('div');
+        inputLine.className = 'input-line';
+        inputLine.innerHTML = `<span class="prompt">devsecops@lab:~$</span> <input type="text" class="cmd-input" id="cmdInput" autofocus>`;
+        document.querySelector('.terminal-content').after(inputLine);
+        
+        const input = document.getElementById('cmdInput');
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                const cmd = input.value.trim();
+                executeCommand(cmd);
+                input.value = '';
+            }
+        });
+    }
+    
+    setupTerminal();
+</script>
+</body>
+</html>
